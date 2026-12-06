@@ -580,6 +580,10 @@ run_update() {
 
   prune_pre_update_backups
 
+  # Ensure UI reboot/restart/update sudoers match the service user (repairs missing or old
+  # pi/PASSWD rules). Runs before the "already latest" exit so a current install is repaired too.
+  write_tempest_sudoers "${SERVICE_USER}" || warn "Could not configure sudoers for UI reboot/restart/update."
+
   if [[ "${installed_version}" == "${latest_tag}" ]]; then
     ok "Already on the latest version (${installed_version})."
     exit 0
@@ -769,9 +773,6 @@ run_update() {
     ${SUDO} chown -R "${SERVICE_USER}":"${SERVICE_USER}" "${INSTALL_ROOT}"
   fi
   secure_installer_ownership
-
-  # Ensure UI reboot/restart/update sudoers match the service user (repairs old pi/PASSWD rules).
-  write_tempest_sudoers "${SERVICE_USER}" || warn "Could not configure sudoers for UI reboot/restart/update."
 
   # Record the new version
   printf '%s\n' "${latest_tag}" | ${SUDO} tee "${INSTALL_ROOT}/VERSION" > /dev/null

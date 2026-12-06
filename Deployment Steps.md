@@ -429,7 +429,7 @@ sudo systemctl status tempest-backend.service
 
 **About → Update now fails:**
 - Requires `/usr/local/sbin/tempest-update` (root-owned) and a sudoers line for that path
-- First enablement: `sudo /opt/tempest/install-pi.sh --update --yes` (or a fresh install) so helper + sudoers are written
+- First enablement: `sudo /opt/tempest/install-pi.sh --update --yes` (or a fresh install) so helper + sudoers are written. `--update` rewrites `/etc/sudoers.d/tempest` on every run, including when the install is already on the latest release
 - Confirm: `sudo -u SERVICE_USER sudo -n -l` lists `/usr/local/sbin/tempest-update`
 - Confirm installer is not user-writable: `ls -l /opt/tempest/install-pi.sh` should be `root root` and `755`
 
