@@ -26,7 +26,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "9.0.x"
+          dotnet-version: "10.0.x"
 
       - name: Restore
         run: dotnet restore TempestConsole.sln
@@ -49,6 +49,7 @@ jobs:
           name: pi-release-${{ matrix.rid }}
           path: dist/*.tar.gz
           if-no-files-found: error
+          retention-days: 1
 
       - name: Create or update GitHub release
         if: github.ref_type == 'tag'
