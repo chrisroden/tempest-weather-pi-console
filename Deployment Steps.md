@@ -353,10 +353,10 @@ See [CONFIGURATION.md](CONFIGURATION.md) for complete setup instructions on how 
 - Find your Station ID and Device ID
 - Configure both backend and UI with your credentials
 
-Configuration is stored in `appsettings.Production.json` files under `/opt/tempest/backend/` and `/opt/tempest/ui/` (not committed to git for security). The installer writes these files automatically. To reconfigure, run:
+Configuration is stored in `appsettings.Production.json` files under `/opt/tempest/backend/` and `/opt/tempest/ui/` (not committed to git for security). The installer writes these files automatically. To reconfigure, re-run the installer with no options; it prompts for each setting and rewrites the config files:
 
 ```bash
-sudo /opt/tempest/install-pi.sh --reconfigure
+sudo /opt/tempest/install-pi.sh
 ```
 
 ### Network Requirements
