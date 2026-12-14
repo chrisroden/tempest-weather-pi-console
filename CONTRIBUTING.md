@@ -68,6 +68,17 @@ Before opening a PR, verify all items below:
 - Add tests for bug fixes and feature changes.
 - **Docs must match code:** update `Deployment Steps.md`, wiki, and related install docs in the same PR whenever behavior or setup changes. Do not leave references to obsolete home-directory layouts (`~/tempest-backend`, `~/tempest-ui`, start/restart shell scripts); production is `/opt/tempest` + systemd.
 
+## Releases
+
+Pi install packages come from GitHub Releases. Cutting a release:
+
+1. Land the intended changes on `main` (deps, fixes, features).
+2. Bump `<Version>` in `Directory.Build.props` (semver; patch for deps-only / fixes, minor/major when behavior warrants it) via a reviewed PR.
+3. After that PR merges, create an annotated tag on `main` matching the version, e.g. `git tag -a v1.2.5 -m "v1.2.5"` and `git push origin v1.2.5`.
+4. Pushing a `v*.*.*` tag runs `.github/workflows/release-pi-artifacts.yml`, which publishes self-contained `linux-arm64` / `linux-arm` tarballs and creates/updates the GitHub release (notes auto-generated).
+
+Installed Pis record the tag in `/opt/tempest/VERSION` (About / `install-pi.sh --update`). There is no separate CHANGELOG file; release notes come from the tag workflow.
+
 ## Contribution License Expectation
 
 By submitting a contribution to this repository, you agree your contribution is provided under the same MIT License as this project.

@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <!-- Solution-wide assembly/package version. Bump this when cutting a release,
+         then tag main as vX.Y.Z to trigger .github/workflows/release-pi-artifacts.yml. -->
+    <Version>1.2.5</Version>
+  </PropertyGroup>
+</Project>
