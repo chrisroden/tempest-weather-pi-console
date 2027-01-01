@@ -16,5 +16,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\TempestBlazorApp\TempestBlazorApp.csproj" />
+    <ProjectReference Include="..\Tempest.REST\Tempest.REST.csproj" />
   </ItemGroup>
 </Project>

@@ -32,7 +32,8 @@ public partial class MainWindowViewModel : ViewModelBase, IAsyncDisposable
     private bool _isAttemptingRestart = false;
     private int _restartAttempts = 0;
     private bool _connectionStateKnown;
-    private readonly int _forecastRefreshMinutes;
+    private readonly ForecastRefreshSchedule _forecastSchedule;
+    private readonly ForecastRefreshState _forecastRefreshState = new();
     private int _forecastRefreshRunning;
     private const string HealthDiagnosticsPrefix = "Backend health:";
     private const string UnknownConnectionStatusMessage = "Connection status unknown — waiting for backend data.";
@@ -128,7 +129,7 @@ public partial class MainWindowViewModel : ViewModelBase, IAsyncDisposable
             LocationName = _locationNameOverride;
         }
         _restService = new TempestRESTService(configuration);
-        _forecastRefreshMinutes = Math.Max(15, configuration.GetValue<int?>("ForecastRefreshMinutes") ?? 360);
+        _forecastSchedule = ForecastRefreshSchedule.FromConfiguration(configuration);
         _diagnosticsHttpClient = new System.Net.Http.HttpClient
         {
             Timeout = TimeSpan.FromSeconds(3)
@@ -167,9 +168,10 @@ public partial class MainWindowViewModel : ViewModelBase, IAsyncDisposable
         try
         {
             // Load forecast data from REST API
-            await LoadForecastData();
+            var forecastLoaded = await LoadForecastData();
+            RecordForecastRefreshResult(forecastLoaded);
 
-            // Schedule forecast refreshes
+            // Schedule forecast refreshes (retry sooner if the first fetch failed)
             StartForecastRefreshTimer();
             
             // Connect to SignalR hub for real-time updates
@@ -213,14 +215,15 @@ public partial class MainWindowViewModel : ViewModelBase, IAsyncDisposable
 
     private void StartForecastRefreshTimer()
     {
-        _forecastRefreshTimer = new System.Timers.Timer(TimeSpan.FromMinutes(_forecastRefreshMinutes).TotalMilliseconds)
+        var delay = _forecastRefreshState.GetNextDelay(_forecastSchedule);
+        _forecastRefreshTimer = new System.Timers.Timer(delay.TotalMilliseconds)
         {
             AutoReset = true
         };
 
         _forecastRefreshTimer.Elapsed += async (_, _) => await RefreshForecastDataAsync();
         _forecastRefreshTimer.Start();
-        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Forecast refresh scheduled every {_forecastRefreshMinutes} minutes");
+        LogNextForecastRefresh(delay);
     }
 
     private async Task RefreshForecastDataAsync()
@@ -232,12 +235,49 @@ public partial class MainWindowViewModel : ViewModelBase, IAsyncDisposable
 
         try
         {
-            await LoadForecastData();
+            var succeeded = await LoadForecastData();
+            RecordForecastRefreshResult(succeeded);
+            ApplyForecastRefreshInterval();
         }
         finally
         {
             Interlocked.Exchange(ref _forecastRefreshRunning, 0);
         }
+    }
+
+    private void RecordForecastRefreshResult(bool succeeded)
+    {
+        if (succeeded)
+        {
+            _forecastRefreshState.RecordSuccess();
+        }
+        else
+        {
+            _forecastRefreshState.RecordFailure();
+        }
+    }
+
+    private void ApplyForecastRefreshInterval()
+    {
+        if (_forecastRefreshTimer is null)
+        {
+            return;
+        }
+
+        var delay = _forecastRefreshState.GetNextDelay(_forecastSchedule);
+        _forecastRefreshTimer.Interval = delay.TotalMilliseconds;
+        LogNextForecastRefresh(delay);
+    }
+
+    private void LogNextForecastRefresh(TimeSpan delay)
+    {
+        if (_forecastRefreshState.ConsecutiveFailures == 0)
+        {
+            Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Forecast refresh scheduled every {_forecastSchedule.RefreshInterval.TotalMinutes:F0} minutes");
+            return;
+        }
+
+        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Forecast fetch failed; retrying in {delay.TotalSeconds:F0} seconds");
     }
 
     private async Task PollBackendHealthDetails()
@@ -326,7 +366,7 @@ public partial class MainWindowViewModel : ViewModelBase, IAsyncDisposable
         }
     }
 
-    private async Task LoadForecastData()
+    private async Task<bool> LoadForecastData()
     {
         try
         {
@@ -467,14 +507,27 @@ public partial class MainWindowViewModel : ViewModelBase, IAsyncDisposable
                 Day7Icon = GetWeatherIcon(day7.Icon);
                 Day7Precip = $"{day7.PrecipProbability}%";
             }
+
+            if (StatusMessage.StartsWith("Failed to load forecast:", StringComparison.Ordinal))
+            {
+                ShowStatusMessage = false;
+                StatusMessage = string.Empty;
+            }
+
+            return true;
         }
         catch (Exception ex)
         {
             Console.WriteLine($"Error loading forecast: {ex.Message}");
-            WeatherCondition = "Forecast Error";
+            if (!_forecastRefreshState.ShouldKeepDisplayedForecast)
+            {
+                WeatherCondition = "Forecast Error";
+            }
+
             StatusMessage = $"Failed to load forecast: {ex.Message}";
             StatusMessageColor = StatusErrorColor;
             ShowStatusMessage = true;
+            return false;
         }
     }
 

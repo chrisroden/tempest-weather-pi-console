@@ -15,5 +15,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Tempest.UI\Tempest.UI.csproj" />
+    <ProjectReference Include="..\Tempest.REST\Tempest.REST.csproj" />
   </ItemGroup>
 </Project>
