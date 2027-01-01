@@ -383,6 +383,24 @@ sudo /opt/tempest/install-pi.sh
 }
 ```
 
+### Forecast Refresh Configuration
+
+The UI (`tempest-ui.service`) and backend (`tempest-backend.service`) each fetch WeatherFlow `better_forecast` at startup and then on a timer. If a fetch fails (for example a transient DNS error right after reboot), the service retries with exponential backoff instead of waiting for the next full refresh. After a later refresh fails, the last good forecast stays on screen.
+
+Optional keys in `/opt/tempest/ui/appsettings.Production.json` and `/opt/tempest/backend/appsettings.Production.json` (code defaults apply when a key is omitted, including installer-generated configs):
+
+- `ForecastRefreshMinutes` — normal refresh interval after a successful fetch. Default `360`. Values below `15` are raised to `15`.
+- `ForecastRetryInitialSeconds` — wait after the first failed fetch. Default `30`.
+- `ForecastRetryMaxSeconds` — cap for later retries (`30s`, `1m`, `2m`, `4m`, `8m`, then this max). Default `600` (10 minutes).
+
+Example:
+
+```json
+"ForecastRefreshMinutes": 360,
+"ForecastRetryInitialSeconds": 30,
+"ForecastRetryMaxSeconds": 600
+```
+
 ### Display Configuration
 
 The application is optimized for:
@@ -492,6 +510,12 @@ sudo systemctl restart tempest-ui.service
 - Ensure all PNG files are present (47 weather and icon files)
 - Check file permissions: `chmod -R 644 /opt/tempest/ui/Assets/*`
 - Run `sudo /opt/tempest/install-pi.sh --update --yes` to re-download and replace all files from the latest release
+
+**Forecast cards stay blank after boot:**
+- Check UI logs for `Error loading forecast` (often a transient DNS failure such as `Resource temporarily unavailable` right after reboot): `sudo journalctl -u tempest-ui -n 80`
+- The UI retries a failed forecast fetch with backoff (30s, 1m, 2m, up to 10m) and logs `Forecast fetch failed; retrying in …`. A later failed refresh keeps the last good forecast on screen
+- Confirm outbound HTTPS/DNS to `swd.weatherflow.com`
+- Optional timing overrides: `ForecastRefreshMinutes`, `ForecastRetryInitialSeconds`, and `ForecastRetryMaxSeconds` in the UI and backend `appsettings.Production.json` files
 
 **Connection indicator stuck red:**
 - Check backend service: `sudo systemctl status tempest-backend.service`

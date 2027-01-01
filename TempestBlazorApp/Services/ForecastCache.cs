@@ -10,13 +10,15 @@ using Tempest.REST.Models;
 namespace TempestBlazorApp.Services;
 
 /// <summary>
-/// Caches the latest WeatherFlow forecast and refreshes it on a fixed schedule.
+/// Caches the latest WeatherFlow forecast and refreshes it on a schedule.
+/// Failed fetches retry with backoff; a later failure keeps the last good forecast.
 /// </summary>
 public sealed class ForecastCache : BackgroundService
 {
-    private readonly TempestRESTService _restService;
+    private readonly Func<Task<ForecastResponse>> _fetchForecast;
     private readonly ILogger<ForecastCache> _logger;
-    private readonly TimeSpan _refreshInterval;
+    private readonly ForecastRefreshSchedule _schedule;
+    private readonly Func<TimeSpan, CancellationToken, Task> _delayAsync;
     private readonly object _gate = new();
     private ForecastResponse? _latestForecast;
     private DateTimeOffset? _lastUpdatedUtc;
@@ -28,11 +30,20 @@ public sealed class ForecastCache : BackgroundService
     /// <param name="configuration">Configuration for refresh interval settings.</param>
     /// <param name="logger">Logger for refresh diagnostics.</param>
     public ForecastCache(TempestRESTService restService, IConfiguration configuration, ILogger<ForecastCache> logger)
+        : this(restService.GetForecast, configuration, logger, Task.Delay)
     {
-        _restService = restService;
+    }
+
+    internal ForecastCache(
+        Func<Task<ForecastResponse>> fetchForecast,
+        IConfiguration configuration,
+        ILogger<ForecastCache> logger,
+        Func<TimeSpan, CancellationToken, Task> delayAsync)
+    {
+        _fetchForecast = fetchForecast;
         _logger = logger;
-        var refreshMinutes = Math.Max(15, configuration.GetValue<int?>("ForecastRefreshMinutes") ?? 360);
-        _refreshInterval = TimeSpan.FromMinutes(refreshMinutes);
+        _schedule = ForecastRefreshSchedule.FromConfiguration(configuration);
+        _delayAsync = delayAsync;
     }
 
     /// <summary>
@@ -50,29 +61,52 @@ public sealed class ForecastCache : BackgroundService
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await RefreshForecastAsync(stoppingToken);
-        using var timer = new PeriodicTimer(_refreshInterval);
+        var consecutiveFailures = 0;
 
-        while (await timer.WaitForNextTickAsync(stoppingToken))
+        while (!stoppingToken.IsCancellationRequested)
         {
-            await RefreshForecastAsync(stoppingToken);
+            var succeeded = await RefreshForecastAsync(stoppingToken);
+            consecutiveFailures = succeeded ? 0 : consecutiveFailures + 1;
+            var delay = _schedule.GetNextDelay(consecutiveFailures);
+
+            if (!succeeded)
+            {
+                _logger.LogInformation("Retrying forecast refresh in {Delay}.", delay);
+            }
+
+            try
+            {
+                await _delayAsync(delay, stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
         }
     }
 
-    private async Task RefreshForecastAsync(CancellationToken stoppingToken)
+    private async Task<bool> RefreshForecastAsync(CancellationToken stoppingToken)
     {
         try
         {
-            var forecast = await _restService.GetForecast();
+            stoppingToken.ThrowIfCancellationRequested();
+            var forecast = await _fetchForecast();
             lock (_gate)
             {
                 _latestForecast = forecast;
                 _lastUpdatedUtc = DateTimeOffset.UtcNow;
             }
+
+            return true;
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Forecast refresh failed.");
+            return false;
         }
     }
 }
